@@ -1,0 +1,51 @@
+{
+  // ── TypeScript ──────────────────────────────────────────────────────────────
+  // Usa el TypeScript instalado en el proyecto (no el de VS Code)
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+
+  // ── Formato automático al guardar ───────────────────────────────────────────
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "[typescript]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "[typescriptreact]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+
+  // ── Indentación ─────────────────────────────────────────────────────────────
+  "editor.tabSize": 2,
+  "editor.insertSpaces": true,
+  "editor.detectIndentation": false,
+
+  // ── Archivos a excluir del explorador (no los oculta del todo, solo ordena) ─
+  "explorer.excludeGitIgnore": true,
+  "files.exclude": {
+    "node_modules": true,
+    ".expo": true,
+    "**/.DS_Store": true,
+    "**/._*": true
+  },
+
+  // ── Búsqueda: excluir carpetas pesadas ──────────────────────────────────────
+  "search.exclude": {
+    "node_modules": true,
+    ".expo": true,
+    "package-lock.json": true
+  },
+
+  // ── Intellisense para React Native ──────────────────────────────────────────
+  "emmet.includeLanguages": {
+    "typescriptreact": "html"
+  },
+  "javascript.preferences.importModuleSpecifier": "relative",
+  "typescript.preferences.importModuleSpecifier": "relative",
+
+  // ── Decoraciones del editor ─────────────────────────────────────────────────
+  "editor.bracketPairColorization.enabled": true,
+  "editor.guides.bracketPairs": true,
+  "editor.minimap.enabled": false,
+  "editor.wordWrap": "on",
+  "editor.rulers": [100]
+}

@@ -1,0 +1,12 @@
+{
+  // Extensiones recomendadas — VS Code las sugerirá automáticamente al abrir el proyecto
+  "recommendations": [
+    "dbaeumer.vscode-eslint",           // Linting en tiempo real
+    "esbenp.prettier-vscode",           // Formateo automático
+    "dsznajder.es7-react-js-snippets",  // Snippets de React / React Native
+    "ms-vscode.vscode-typescript-next", // TypeScript mejorado
+    "bradlc.vscode-tailwindcss",        // (Opcional) si usas estilos en línea
+    "mikestead.dotenv",                 // Resaltado de archivos .env
+    "christian-kohler.path-intellisense" // Autocompletado de rutas de import
+  ]
+}
