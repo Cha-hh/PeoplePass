@@ -22,6 +22,7 @@ import UserDetailScreen from '../screens/UserDetailScreen';
 import VisitFormScreen  from '../screens/VisitFormScreen';
 import TrialFormScreen  from '../screens/TrialFormScreen';
 import AccessLogsScreen from '../screens/AccessLogsScreen';
+import PaymentsScreen   from '../screens/PaymentsScreen';
 
 const Tab   = createBottomTabNavigator();
 const Stack = createStackNavigator<NavParamList>();
@@ -30,9 +31,10 @@ const SIDEBAR_EXPANDED  = 220;
 const SIDEBAR_COLLAPSED = 60;
 
 const NAV_ITEMS = [
-  { name: 'Scanner',    label: 'Escanear', icon: '⬡' },
-  { name: 'UsersStack', label: 'Usuarios', icon: '👤' },
-  { name: 'AccessLogs', label: 'Accesos',  icon: '📋' },
+  { name: 'Scanner',      label: 'Escanear', icon: '⬡' },
+  { name: 'UsersStack',   label: 'Usuarios', icon: '👤' },
+  { name: 'AccessLogs',   label: 'Accesos',  icon: '📋' },
+  { name: 'Payments',     label: 'Pagos',    icon: '💰' },
 ];
 
 // ── Stack de Usuarios ─────────────────────────────────────────────────────────
@@ -215,6 +217,20 @@ export default function AppNavigator() {
             ),
             headerShown: !isIPad,
             headerTitle: 'Registro de Accesos',
+            headerStyle: { backgroundColor: colors.surface },
+            headerTintColor: colors.textPrimary,
+          }}
+        />
+        <Tab.Screen
+          name="Payments"
+          component={PaymentsScreen}
+          options={{
+            title: 'Pagos',
+            tabBarIcon: ({ focused }) => (
+              <Text style={{ fontSize: 20, opacity: focused ? 1 : 0.4 }}>💰</Text>
+            ),
+            headerShown: !isIPad,
+            headerTitle: 'Registro de Pagos',
             headerStyle: { backgroundColor: colors.surface },
             headerTintColor: colors.textPrimary,
           }}

@@ -9,7 +9,7 @@
 // la visibilidad remota hasta que vuelva la conexión.
 
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { User, AccessLog } from '../types';
+import { User, AccessLog, Payment } from '../types';
 import { getAllUsers, getAccessLogs, getDatabase } from './index';
 
 // ─── PUSH: sube un registro individual a Supabase ─────────────────────────────
@@ -71,6 +71,26 @@ export async function syncAccessLogToSupabase(log: AccessLog): Promise<void> {
   }
 }
 
+export async function syncPaymentToSupabase(payment: Payment): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  try {
+    const { error } = await supabase.from('payments').upsert({
+      id: payment.id,
+      userId: payment.userId,
+      userName: payment.userName,
+      membershipType: payment.membershipType,
+      amount: payment.amount,
+      paymentMethod: payment.paymentMethod,
+      renewalDate: payment.renewalDate,
+      paidAt: payment.paidAt,
+      notes: payment.notes ?? null,
+    });
+    if (error) console.warn('[Supabase] Error al sincronizar pago:', error.message);
+  } catch (e) {
+    console.warn('[Supabase] Sin conexión, pago guardado solo localmente');
+  }
+}
+
 // ─── PULL: descarga de Supabase → SQLite local ────────────────────────────────
 // Se llama al iniciar la app ANTES de mostrar la UI.
 // Permite que un dispositivo nuevo (Android) reciba todos los usuarios que
@@ -94,12 +114,29 @@ export async function pullFromSupabase(): Promise<void> {
       console.warn('[Supabase] Error al descargar usuarios:', usersError.message);
     } else if (remoteUsers && remoteUsers.length > 0) {
       for (const u of remoteUsers) {
+        // Inserta el usuario nuevo con su qrCode de Supabase.
+        // Si ya existe (conflicto por id), actualiza todo EXCEPTO qrCode para no
+        // invalidar el QR físico que el usuario ya tiene impreso o guardado.
         await db.runAsync(
-          `INSERT OR REPLACE INTO users
+          `INSERT INTO users
            (id, name, email, phone, membershipType, membershipStatus, paymentDay,
             startDate, renewalDate, qrCode, photoUri, visitDays,
             emergencyContactName, emergencyContactPhone, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             name=excluded.name,
+             email=excluded.email,
+             phone=excluded.phone,
+             membershipType=excluded.membershipType,
+             membershipStatus=excluded.membershipStatus,
+             paymentDay=excluded.paymentDay,
+             startDate=excluded.startDate,
+             renewalDate=excluded.renewalDate,
+             photoUri=excluded.photoUri,
+             visitDays=excluded.visitDays,
+             emergencyContactName=excluded.emergencyContactName,
+             emergencyContactPhone=excluded.emergencyContactPhone,
+             updatedAt=excluded.updatedAt`,
           [
             u.id, u.name, u.email ?? null, u.phone ?? null,
             u.membershipType, u.membershipStatus ?? 'active',
@@ -136,6 +173,27 @@ export async function pullFromSupabase(): Promise<void> {
         );
       }
       console.log(`[Supabase] Pull: ${remoteLogs.length} accesos descargados`);
+    }
+    // ── Pagos (últimos 500) ───────────────────────────────────────────────────
+    const { data: remotePayments, error: paymentsError } = await supabase
+      .from('payments')
+      .select('*')
+      .order('paidAt', { ascending: false })
+      .limit(500);
+
+    if (paymentsError) {
+      console.warn('[Supabase] Error al descargar pagos:', paymentsError.message);
+    } else if (remotePayments && remotePayments.length > 0) {
+      for (const p of remotePayments) {
+        await db.runAsync(
+          `INSERT OR IGNORE INTO payments
+           (id, userId, userName, membershipType, amount, paymentMethod, renewalDate, paidAt, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [p.id, p.userId, p.userName, p.membershipType, p.amount, p.paymentMethod,
+           p.renewalDate, p.paidAt, p.notes ?? null]
+        );
+      }
+      console.log(`[Supabase] Pull: ${remotePayments.length} pagos descargados`);
     }
   } catch (e) {
     // Sin internet — no es crítico, la app inicia con datos locales

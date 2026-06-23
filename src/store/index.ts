@@ -5,31 +5,34 @@
 // Cuando el estado cambia, React Native re-renderiza automáticamente las pantallas afectadas.
 
 import { create } from 'zustand';
-import { User, AccessLog } from '../types';
+import { User, AccessLog, Payment } from '../types';
 import * as db from '../database';
 
-// Definición de qué datos y acciones expone el store
 interface AppState {
-  users: User[];          // Lista completa de usuarios en memoria
-  accessLogs: AccessLog[]; // Lista de registros de acceso en memoria
-  isLoading: boolean;     // Indica si hay una operación en curso
+  users: User[];
+  accessLogs: AccessLog[];
+  payments: Payment[];
+  isLoading: boolean;
 
-  // Acciones de usuarios
   loadUsers: () => Promise<void>;
   addUser: (user: User) => Promise<void>;
   updateUser: (user: User) => Promise<void>;
   deleteUser: (userId: string) => Promise<void>;
   getUserByQr: (qrCode: string) => Promise<User | null>;
 
-  // Acciones de registros de acceso
   loadAccessLogs: () => Promise<void>;
   addAccessLog: (log: AccessLog) => Promise<void>;
   getLogsByDate: (date: string) => Promise<AccessLog[]>;
+
+  loadPayments: () => Promise<void>;
+  addPayment: (payment: Payment) => Promise<void>;
+  getPaymentsByRange: (from: string, to: string) => Promise<Payment[]>;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
   users: [],
   accessLogs: [],
+  payments: [],
   isLoading: false,
 
   // Carga todos los usuarios desde SQLite y los guarda en memoria
@@ -75,8 +78,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({ accessLogs: [log, ...state.accessLogs] }));
   },
 
-  // Consulta directa a SQLite filtrada por fecha
   getLogsByDate: async (date) => {
     return db.getAccessLogsByDate(date);
+  },
+
+  loadPayments: async () => {
+    const payments = await db.getPayments();
+    set({ payments });
+  },
+
+  addPayment: async (payment) => {
+    await db.createPayment(payment);
+    set((state) => ({ payments: [payment, ...state.payments] }));
+  },
+
+  getPaymentsByRange: async (from, to) => {
+    return db.getPaymentsByDateRange(from, to);
   },
 }));

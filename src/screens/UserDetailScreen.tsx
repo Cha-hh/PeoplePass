@@ -10,29 +10,39 @@
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert,
+  Modal, TextInput, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, spacing, fontSize, radius, fontWeight } from '../theme';
 import { useAppStore } from '../store';
-import { MEMBERSHIP_LABELS } from '../types';
+import { MEMBERSHIP_LABELS, Payment, PaymentMethod } from '../types';
 import { parseISO } from 'date-fns';
-import { isMembershipExpired, getMembershipColor, formatDate, formatDateTime, getPaymentStatus, calculateRenewalDate, nowISO } from '../utils';
+import { isMembershipExpired, getMembershipColor, formatDate, formatDateTime, getPaymentStatus, calculateRenewalDate, nowISO, generateId } from '../utils';
 import { getAccessLogsByUser, getVisitDaysUsed, updateUser } from '../database';
 import { AccessLog } from '../types';
 import QRCard from '../components/QRCard';
+
+const DEFAULT_AMOUNTS: Record<string, string> = {
+  full_pass: '1350',
+  '3_pass':  '1200',
+  '2_pass':  '1100',
+};
 
 export default function UserDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const userId = route.params?.userId as string;
 
-  const { users, deleteUser, loadUsers } = useAppStore();
-  // Busca el usuario en el estado global por su ID
+  const { users, deleteUser, loadUsers, addPayment } = useAppStore();
   const user = users.find((u) => u.id === userId);
 
   const [recentLogs, setRecentLogs]     = useState<AccessLog[]>([]);
   const [visitUsed, setVisitUsed]       = useState<number>(0);
+  const [payModal, setPayModal]         = useState(false);
+  const [payAmount, setPayAmount]       = useState('');
+  const [payMethod, setPayMethod]       = useState<PaymentMethod>('cash');
+  const [payMembership, setPayMembership] = useState<string>('');
 
   useEffect(() => {
     if (!userId) return;
@@ -55,34 +65,49 @@ export default function UserDetailScreen() {
   const expired = isMembershipExpired(user);
   const paymentStatus = getPaymentStatus(user);
 
-  // Renueva la membresía al registrar un pago recibido.
-  // Si aún está activa: +30 días desde la fecha de vencimiento actual (no pierde días).
-  // Si ya venció: +30 días desde hoy.
-  const handleRenew = () => {
-    const base = expired ? new Date() : parseISO(user.renewalDate);
-    const newRenewal = calculateRenewalDate(base);
-    Alert.alert(
-      '✓ Confirmar pago recibido',
-      `Se renovará la membresía de ${user.name}.\n\nNueva fecha de vencimiento:\n${formatDate(newRenewal)}`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Confirmar pago',
-          onPress: async () => {
-            const updated = {
-              ...user,
-              renewalDate: newRenewal,
-              paymentDay: new Date().getDate(), // actualiza el día de referencia al día que pagó
-              membershipStatus: 'active' as const,
-              updatedAt: nowISO(),
-            };
-            await updateUser(updated);
-            await loadUsers();
-            Alert.alert('✅ Renovado', `Membresía activa hasta ${formatDate(newRenewal)}`);
-          },
-        },
-      ]
-    );
+  const openPayModal = () => {
+    setPayMembership(user.membershipType);
+    setPayAmount(DEFAULT_AMOUNTS[user.membershipType] ?? '');
+    setPayMethod('cash');
+    setPayModal(true);
+  };
+
+  const handleConfirmPayment = async () => {
+    const amount = parseFloat(payAmount);
+    if (isNaN(amount) || amount <= 0) {
+      Alert.alert('Monto inválido', 'Ingresa un monto mayor a 0.');
+      return;
+    }
+    // Siempre 30 días desde HOY (fecha del pago), nunca acumula
+    const now        = nowISO();
+    const newRenewal = calculateRenewalDate(new Date());
+    const membership = (payMembership || user.membershipType) as typeof user.membershipType;
+
+    const payment: Payment = {
+      id: generateId(),
+      userId: user.id,
+      userName: user.name,
+      membershipType: membership,
+      amount,
+      paymentMethod: payMethod,
+      renewalDate: newRenewal,
+      paidAt: now,
+    };
+
+    const updated = {
+      ...user,
+      membershipType: membership,
+      renewalDate: newRenewal,
+      paymentDay: new Date().getDate(),
+      membershipStatus: 'active' as const,
+      updatedAt: now,
+    };
+
+    await updateUser(updated);
+    await addPayment(payment);
+    await loadUsers();
+    setPayModal(false);
+    Alert.alert('✅ Pago registrado', `Membresía activa hasta ${formatDate(newRenewal)}`);
   };
 
   // Confirmación antes de eliminar para evitar borrados accidentales
@@ -215,17 +240,82 @@ export default function UserDetailScreen() {
         {/* Botón de renovación — solo para membresías mensuales */}
         {!['visit_pass', 'trial_pass', 'wellhub', 'fitness_pass'].includes(user.membershipType) && (
           <TouchableOpacity
-            style={[
-              styles.renewBtn,
-              expired ? styles.renewBtnUrgent : styles.renewBtnReady,
-            ]}
-            onPress={handleRenew}
+            style={[styles.renewBtn, expired ? styles.renewBtnUrgent : styles.renewBtnReady]}
+            onPress={openPayModal}
           >
             <Text style={styles.renewBtnText}>
               {expired ? '⚠ Membresía vencida — Registrar pago' : '✓ Pago recibido — Renovar membresía'}
             </Text>
           </TouchableOpacity>
         )}
+
+        {/* Modal de registro de pago */}
+        <Modal visible={payModal} transparent animationType="fade" onRequestClose={() => setPayModal(false)}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalOverlay}>
+            <View style={styles.modalBox}>
+              <Text style={styles.modalTitle}>Registrar pago</Text>
+              <Text style={styles.modalSub}>{user.name}</Text>
+
+              <Text style={styles.modalLabel}>Membresía</Text>
+              <View style={styles.methodRow}>
+                {(['full_pass', '3_pass', '2_pass'] as const).map((t) => (
+                  <TouchableOpacity
+                    key={t}
+                    style={[styles.methodBtn, payMembership === t && styles.methodBtnActive]}
+                    onPress={() => {
+                      setPayMembership(t);
+                      setPayAmount(DEFAULT_AMOUNTS[t] ?? '');
+                    }}
+                  >
+                    <Text style={[styles.methodBtnText, payMembership === t && styles.methodBtnTextActive]}>
+                      {MEMBERSHIP_LABELS[t]}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.modalLabel}>Monto ($)</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={payAmount}
+                onChangeText={setPayAmount}
+                keyboardType="numeric"
+                placeholder="0"
+                placeholderTextColor={colors.textMuted}
+                selectTextOnFocus
+              />
+
+              <Text style={styles.modalLabel}>Forma de pago</Text>
+              <View style={styles.methodRow}>
+                <TouchableOpacity
+                  style={[styles.methodBtn, payMethod === 'cash' && styles.methodBtnActive]}
+                  onPress={() => setPayMethod('cash')}
+                >
+                  <Text style={[styles.methodBtnText, payMethod === 'cash' && styles.methodBtnTextActive]}>
+                    💵 Efectivo
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.methodBtn, payMethod === 'card' && styles.methodBtnActive]}
+                  onPress={() => setPayMethod('card')}
+                >
+                  <Text style={[styles.methodBtnText, payMethod === 'card' && styles.methodBtnTextActive]}>
+                    💳 Tarjeta
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity style={styles.modalCancel} onPress={() => setPayModal(false)}>
+                  <Text style={styles.modalCancelText}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.modalConfirm} onPress={handleConfirmPayment}>
+                  <Text style={styles.modalConfirmText}>Confirmar pago</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
 
         {/* Botones de acciones */}
         <View style={styles.actions}>
@@ -402,4 +492,44 @@ const styles = StyleSheet.create({
   logDot: { width: 8, height: 8, borderRadius: 4 },
   logTime: { color: colors.textSecondary, fontSize: fontSize.sm, flex: 1 },
   logDenied: { color: colors.error, fontSize: fontSize.xs },
+
+  // Modal de pago
+  modalOverlay: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center', alignItems: 'center', padding: spacing.xl,
+  },
+  modalBox: {
+    backgroundColor: colors.surface, borderRadius: radius.lg,
+    padding: spacing.xl, width: '100%', maxWidth: 400, gap: spacing.md,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  modalTitle: { color: colors.textPrimary, fontSize: fontSize.xl, fontWeight: fontWeight.bold },
+  modalSub: { color: colors.textSecondary, fontSize: fontSize.md, marginTop: -spacing.sm },
+  modalLabel: { color: colors.textSecondary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold, textTransform: 'uppercase', letterSpacing: 0.6 },
+  modalInput: {
+    backgroundColor: colors.background, borderRadius: radius.md,
+    borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    color: colors.textPrimary, fontSize: fontSize.xl, fontWeight: fontWeight.bold,
+  },
+  methodRow: { flexDirection: 'row', gap: spacing.sm },
+  methodBtn: {
+    flex: 1, paddingVertical: spacing.md, borderRadius: radius.md,
+    borderWidth: 1.5, borderColor: colors.border,
+    alignItems: 'center', backgroundColor: colors.background,
+  },
+  methodBtnActive: { borderColor: colors.primaryLight, backgroundColor: 'rgba(45,212,191,0.10)' },
+  methodBtnText: { color: colors.textMuted, fontWeight: fontWeight.semibold, fontSize: fontSize.md },
+  methodBtnTextActive: { color: colors.primaryLight },
+  modalActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  modalCancel: {
+    flex: 1, paddingVertical: spacing.md, borderRadius: radius.md,
+    borderWidth: 1, borderColor: colors.border, alignItems: 'center',
+  },
+  modalCancelText: { color: colors.textSecondary, fontWeight: fontWeight.semibold },
+  modalConfirm: {
+    flex: 2, paddingVertical: spacing.md, borderRadius: radius.md,
+    backgroundColor: colors.primary, alignItems: 'center',
+  },
+  modalConfirmText: { color: colors.white, fontWeight: fontWeight.bold, fontSize: fontSize.md },
 });

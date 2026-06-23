@@ -1,7 +1,7 @@
 // Debe ser la primera importación para que el gesture handler se inicialice correctamente
 import 'react-native-gesture-handler';
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, StatusBar } from 'react-native';
+import React, { useEffect, useState, useRef } from 'react';
+import { View, Text, StyleSheet, StatusBar, AppState, AppStateStatus } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { initDatabase } from './src/database';
 import AppNavigator from './src/navigation';
@@ -12,27 +12,31 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [loadingMsg, setLoadingMsg] = useState('Iniciando...');
   const [error, setError] = useState<string | null>(null);
+  const appState = useRef<AppStateStatus>(AppState.currentState);
 
   useEffect(() => {
     (async () => {
       try {
-        // 1. Inicializa SQLite
         await initDatabase();
-
-        // 2. Descarga datos de Supabase ANTES de mostrar la UI.
-        //    Así Android recibe los usuarios registrados en iOS (y viceversa).
         setLoadingMsg('Sincronizando datos...');
         await pullFromSupabase();
-
-        // 3. Muestra la app — el store ya encontrará todos los usuarios en SQLite
         setReady(true);
-
-        // 4. Sube en segundo plano cualquier dato local pendiente de sync
         initialSync();
       } catch (e) {
         setError(String(e));
       }
     })();
+  }, []);
+
+  // Re-sincroniza automáticamente cada vez que la app vuelve al primer plano
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
+      if (appState.current.match(/inactive|background/) && next === 'active') {
+        pullFromSupabase().catch(() => {});
+      }
+      appState.current = next;
+    });
+    return () => sub.remove();
   }, []);
 
   if (error) {

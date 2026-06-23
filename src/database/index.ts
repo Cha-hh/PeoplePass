@@ -4,8 +4,8 @@
 // expo-sqlite usa la misma sintaxis que SQL estándar.
 
 import * as SQLite from 'expo-sqlite';
-import { User, AccessLog } from '../types';
-import { syncUserToSupabase, deleteUserFromSupabase, syncAccessLogToSupabase } from './sync';
+import { User, AccessLog, Payment } from '../types';
+import { syncUserToSupabase, deleteUserFromSupabase, syncAccessLogToSupabase, syncPaymentToSupabase } from './sync';
 import { syncUserToGoogleSheets, syncAccessLogToGoogleSheets } from './googleSheets';
 
 // Instancia única de la base de datos (patrón singleton)
@@ -60,10 +60,25 @@ export async function initDatabase(): Promise<void> {
       notes TEXT
     );
 
+    -- Tabla de pagos registrados al renovar membresía
+    CREATE TABLE IF NOT EXISTS payments (
+      id TEXT PRIMARY KEY NOT NULL,
+      userId TEXT NOT NULL,
+      userName TEXT NOT NULL,
+      membershipType TEXT NOT NULL,
+      amount REAL NOT NULL,
+      paymentMethod TEXT NOT NULL,
+      renewalDate TEXT NOT NULL,
+      paidAt TEXT NOT NULL,
+      notes TEXT
+    );
+
     -- Índices para acelerar las búsquedas más comunes
     CREATE INDEX IF NOT EXISTS idx_access_logs_time ON access_logs(accessTime);
     CREATE INDEX IF NOT EXISTS idx_access_logs_userId ON access_logs(userId);
     CREATE INDEX IF NOT EXISTS idx_users_qrCode ON users(qrCode);
+    CREATE INDEX IF NOT EXISTS idx_payments_paidAt ON payments(paidAt);
+    CREATE INDEX IF NOT EXISTS idx_payments_userId ON payments(userId);
   `);
 
   // Migraciones: agrega columnas si la BD ya existía sin ellas
@@ -140,7 +155,16 @@ export async function getUserById(id: string): Promise<User | null> {
 // Busca un usuario por el contenido de su código QR (usado al escanear)
 export async function getUserByQr(qrCode: string): Promise<User | null> {
   const database = await getDatabase();
-  const row = await database.getFirstAsync<User>('SELECT * FROM users WHERE qrCode=?', [qrCode]);
+  const clean = qrCode.trim();
+  // Algunos escáneres USB suprimen los guiones del UUID.
+  // Comparamos también con guiones eliminados en ambos lados para cubrir ese caso.
+  const row = await database.getFirstAsync<User>(
+    `SELECT * FROM users WHERE
+       qrCode = ?
+       OR LOWER(qrCode) = LOWER(?)
+       OR REPLACE(LOWER(qrCode),'-','') = REPLACE(LOWER(?)  ,'-','')`,
+    [clean, clean, clean]
+  );
   return row ?? null;
 }
 
@@ -232,4 +256,39 @@ export async function getVisitDaysUsed(userId: string): Promise<number> {
     [userId]
   );
   return rows.length;
+}
+
+// ─── OPERACIONES DE PAGOS ─────────────────────────────────────────────────────
+
+export async function createPayment(payment: Payment): Promise<void> {
+  const database = await getDatabase();
+  await database.runAsync(
+    `INSERT INTO payments (id, userId, userName, membershipType, amount, paymentMethod, renewalDate, paidAt, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [payment.id, payment.userId, payment.userName, payment.membershipType,
+     payment.amount, payment.paymentMethod, payment.renewalDate, payment.paidAt, payment.notes ?? null]
+  );
+  syncPaymentToSupabase(payment);
+}
+
+export async function getPayments(limit = 200): Promise<Payment[]> {
+  const database = await getDatabase();
+  return database.getAllAsync<Payment>(
+    'SELECT * FROM payments ORDER BY paidAt DESC LIMIT ?', [limit]
+  );
+}
+
+export async function getPaymentsByDateRange(from: string, to: string): Promise<Payment[]> {
+  const database = await getDatabase();
+  return database.getAllAsync<Payment>(
+    'SELECT * FROM payments WHERE paidAt >= ? AND paidAt <= ? ORDER BY paidAt DESC',
+    [from, to + 'T23:59:59']
+  );
+}
+
+export async function getPaymentsByUser(userId: string): Promise<Payment[]> {
+  const database = await getDatabase();
+  return database.getAllAsync<Payment>(
+    'SELECT * FROM payments WHERE userId=? ORDER BY paidAt DESC', [userId]
+  );
 }

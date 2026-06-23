@@ -44,10 +44,12 @@ export default function ScannerScreen() {
   const [usbInput, setUsbInput]         = useState('');
   const [usbMode, setUsbMode]           = useState(false);
   const [lastRaw, setLastRaw]           = useState<string | null>(null);
+  const [usbDebug, setUsbDebug]         = useState<string>('');
   const [now, setNow]                   = useState(new Date());
 
   const usbRef      = useRef<TextInput>(null);
   const cooldownRef = useRef(false);
+  const usbValueRef = useRef(''); // ref síncrono para no depender del estado async
 
   const { getUserByQr, addAccessLog } = useAppStore();
 
@@ -151,19 +153,29 @@ export default function ScannerScreen() {
   }, [getUserByQr, addAccessLog]);
 
   const handleUsbChange = (text: string) => {
-    if (text.includes('\r') || text.includes('\n')) {
+    usbValueRef.current = text;
+    // Debug: muestra hex de caracteres especiales para diagnóstico
+    const hex = Array.from(text).map(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) > 126
+      ? `[${c.charCodeAt(0)}]` : c).join('');
+    setUsbDebug(hex);
+
+    if (text.includes('\r') || text.includes('\n') || text.includes('\t')) {
       const trimmed = text.replace(/[^\x20-\x7E]/g, '').trim();
       if (trimmed.length > 2) processQr(trimmed);
       setUsbInput('');
+      usbValueRef.current = '';
     } else {
       setUsbInput(text);
     }
   };
 
   const handleUsbSubmit = () => {
-    const trimmed = usbInput.replace(/[^\x20-\x7E]/g, '').trim();
+    const raw     = usbValueRef.current || usbInput;
+    const trimmed = raw.replace(/[^\x20-\x7E]/g, '').trim();
+    setUsbDebug(`SUBMIT→"${trimmed}"`);
     if (trimmed.length > 2) processQr(trimmed);
     setUsbInput('');
+    usbValueRef.current = '';
   };
 
   useEffect(() => {
@@ -305,6 +317,14 @@ export default function ScannerScreen() {
                 </Text>
               </View>
             )}
+            {usbDebug !== '' && (
+              <View style={[styles.debugChip, { marginTop: spacing.xs }]}>
+                <Text style={styles.debugLabel}>USB: </Text>
+                <Text style={styles.debugValue} numberOfLines={2}>
+                  {usbDebug.length > 60 ? usbDebug.substring(0, 60) + '…' : usbDebug}
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* Columna derecha — cámara + toggle */}
@@ -385,7 +405,7 @@ export default function ScannerScreen() {
 
 const styles = StyleSheet.create({
   container:   { flex: 1, backgroundColor: colors.background },
-  hiddenInput: { position: 'absolute', width: 1, height: 1, opacity: 0, top: -100 },
+  hiddenInput: { position: 'absolute', width: 1, height: 1, opacity: 0, top: -100 }, // debug: cambia opacity:0 a opacity:1 y top:-100 a top:10 para ver input
 
   // ══════════════════════════════════════════════════════════════════════════
   // LAYOUT iPAD — dos columnas

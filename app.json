@@ -17,7 +17,8 @@
       "bundleIdentifier": "com.peoplepass.app",
       "infoPlist": {
         "NSCameraUsageDescription": "People Pass necesita acceso a la cámara para escanear códigos QR de acceso.",
-        "NSMicrophoneUsageDescription": "Requerido por el módulo de cámara."
+        "NSMicrophoneUsageDescription": "Requerido por el módulo de cámara.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -26,8 +27,6 @@
         "backgroundColor": "#1a1e22"
       },
       "permissions": [
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO",
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"
       ],
@@ -44,7 +43,8 @@
         }
       ],
       "expo-sqlite",
-      "expo-mail-composer"
+      "expo-mail-composer",
+      "expo-updates"
     ],
     "extra": {
       "eas": {

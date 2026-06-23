@@ -14,6 +14,20 @@ export type MembershipType =
 
 export type MembershipStatus = 'active' | 'expired' | 'suspended';
 
+export type PaymentMethod = 'cash' | 'card';
+
+export interface Payment {
+  id: string;
+  userId: string;
+  userName: string;
+  membershipType: MembershipType;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  renewalDate: string;
+  paidAt: string;
+  notes?: string;
+}
+
 // ─── Usuario registrado ───────────────────────────────────────────────────────
 export interface User {
   id: string;
