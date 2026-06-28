@@ -11,3 +11,4 @@ dist/
 # EAS
 .env
 .env.local
+._*
