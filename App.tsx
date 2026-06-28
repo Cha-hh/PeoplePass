@@ -33,6 +33,7 @@ export default function App() {
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
       if (appState.current.match(/inactive|background/) && next === 'active') {
         pullFromSupabase().catch(() => {});
+        initialSync().catch(() => {});
       }
       appState.current = next;
     });

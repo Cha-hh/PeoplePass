@@ -43,6 +43,7 @@ export default function UserDetailScreen() {
   const [payAmount, setPayAmount]       = useState('');
   const [payMethod, setPayMethod]       = useState<PaymentMethod>('cash');
   const [payMembership, setPayMembership] = useState<string>('');
+  const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -73,41 +74,47 @@ export default function UserDetailScreen() {
   };
 
   const handleConfirmPayment = async () => {
+    if (paying) return;
     const amount = parseFloat(payAmount);
     if (isNaN(amount) || amount <= 0) {
       Alert.alert('Monto inválido', 'Ingresa un monto mayor a 0.');
       return;
     }
-    // Siempre 30 días desde HOY (fecha del pago), nunca acumula
-    const now        = nowISO();
-    const newRenewal = calculateRenewalDate(new Date());
-    const membership = (payMembership || user.membershipType) as typeof user.membershipType;
+    setPaying(true);
+    try {
+      // Siempre 30 días desde HOY (fecha del pago), nunca acumula
+      const now        = nowISO();
+      const newRenewal = calculateRenewalDate(new Date());
+      const membership = (payMembership || user.membershipType) as typeof user.membershipType;
 
-    const payment: Payment = {
-      id: generateId(),
-      userId: user.id,
-      userName: user.name,
-      membershipType: membership,
-      amount,
-      paymentMethod: payMethod,
-      renewalDate: newRenewal,
-      paidAt: now,
-    };
+      const payment: Payment = {
+        id: generateId(),
+        userId: user.id,
+        userName: user.name,
+        membershipType: membership,
+        amount,
+        paymentMethod: payMethod,
+        renewalDate: newRenewal,
+        paidAt: now,
+      };
 
-    const updated = {
-      ...user,
-      membershipType: membership,
-      renewalDate: newRenewal,
-      paymentDay: new Date().getDate(),
-      membershipStatus: 'active' as const,
-      updatedAt: now,
-    };
+      const updated = {
+        ...user,
+        membershipType: membership,
+        renewalDate: newRenewal,
+        paymentDay: new Date().getDate(),
+        membershipStatus: 'active' as const,
+        updatedAt: now,
+      };
 
-    await updateUser(updated);
-    await addPayment(payment);
-    await loadUsers();
-    setPayModal(false);
-    Alert.alert('✅ Pago registrado', `Membresía activa hasta ${formatDate(newRenewal)}`);
+      await updateUser(updated);
+      await addPayment(payment);
+      await loadUsers();
+      setPayModal(false);
+      Alert.alert('✅ Pago registrado', `Membresía activa hasta ${formatDate(newRenewal)}`);
+    } finally {
+      setPaying(false);
+    }
   };
 
   // Confirmación antes de eliminar para evitar borrados accidentales
@@ -309,8 +316,12 @@ export default function UserDetailScreen() {
                 <TouchableOpacity style={styles.modalCancel} onPress={() => setPayModal(false)}>
                   <Text style={styles.modalCancelText}>Cancelar</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.modalConfirm} onPress={handleConfirmPayment}>
-                  <Text style={styles.modalConfirmText}>Confirmar pago</Text>
+                <TouchableOpacity
+                  style={[styles.modalConfirm, paying && { opacity: 0.5 }]}
+                  onPress={handleConfirmPayment}
+                  disabled={paying}
+                >
+                  <Text style={styles.modalConfirmText}>{paying ? 'Guardando...' : 'Confirmar pago'}</Text>
                 </TouchableOpacity>
               </View>
             </View>

@@ -10,7 +10,7 @@
 
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { User, AccessLog, Payment } from '../types';
-import { getAllUsers, getAccessLogs, getDatabase } from './index';
+import { getAllUsers, getAccessLogs, getPayments, getDatabase } from './index';
 
 // ─── PUSH: sube un registro individual a Supabase ─────────────────────────────
 
@@ -255,6 +255,26 @@ export async function initialSync(): Promise<void> {
       );
       if (logsError) console.warn('[Supabase] Error en sync de accesos:', logsError.message);
       else console.log(`[Supabase] ${logs.length} accesos sincronizados`);
+    }
+
+    // Sube todos los pagos locales
+    const payments = await getPayments(500);
+    if (payments.length > 0) {
+      const { error: paymentsError } = await supabase.from('payments').upsert(
+        payments.map((p) => ({
+          id: p.id,
+          userId: p.userId,
+          userName: p.userName,
+          membershipType: p.membershipType,
+          amount: p.amount,
+          paymentMethod: p.paymentMethod,
+          renewalDate: p.renewalDate,
+          paidAt: p.paidAt,
+          notes: p.notes ?? null,
+        }))
+      );
+      if (paymentsError) console.warn('[Supabase] Error en sync de pagos:', paymentsError.message);
+      else console.log(`[Supabase] ${payments.length} pagos sincronizados`);
     }
 
     console.log('[Supabase] Sincronización completa finalizada');

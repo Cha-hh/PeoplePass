@@ -18,7 +18,7 @@ import { useAppStore } from '../store';
 import { User, MEMBERSHIP_LABELS } from '../types';
 import { isMembershipExpired, getMembershipColor, formatDate, getPaymentStatus } from '../utils';
 import { isIPad } from '../utils/device';
-import { pullFromSupabase } from '../database/sync';
+import { pullFromSupabase, initialSync } from '../database/sync';
 
 export default function UsersScreen() {
   const navigation = useNavigation<any>();
@@ -34,7 +34,7 @@ export default function UsersScreen() {
   const handleSync = async () => {
     setSyncing(true);
     try {
-      await pullFromSupabase();
+      await Promise.all([pullFromSupabase(), initialSync()]);
       await loadUsers();
       Alert.alert('Sincronización', `${users.length} usuarios cargados desde Supabase.`);
     } catch (e) {
