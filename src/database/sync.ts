@@ -10,7 +10,7 @@
 
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { User, AccessLog, Payment } from '../types';
-import { getAllUsers, getAccessLogs, getPayments, getDatabase } from './index';
+import { getAllUsers, getAccessLogs, getUnsyncedPayments, markPaymentSynced, getDatabase } from './index';
 
 // ─── PUSH: sube un registro individual a Supabase ─────────────────────────────
 
@@ -71,8 +71,8 @@ export async function syncAccessLogToSupabase(log: AccessLog): Promise<void> {
   }
 }
 
-export async function syncPaymentToSupabase(payment: Payment): Promise<void> {
-  if (!isSupabaseConfigured()) return;
+export async function syncPaymentToSupabase(payment: Payment): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
   try {
     const { error } = await supabase.from('payments').upsert({
       id: payment.id,
@@ -85,9 +85,11 @@ export async function syncPaymentToSupabase(payment: Payment): Promise<void> {
       paidAt: payment.paidAt,
       notes: payment.notes ?? null,
     });
-    if (error) console.warn('[Supabase] Error al sincronizar pago:', error.message);
+    if (error) { console.warn('[Supabase] Error al sincronizar pago:', error.message); return false; }
+    return true;
   } catch (e) {
     console.warn('[Supabase] Sin conexión, pago guardado solo localmente');
+    return false;
   }
 }
 
@@ -185,10 +187,11 @@ export async function pullFromSupabase(): Promise<void> {
       console.warn('[Supabase] Error al descargar pagos:', paymentsError.message);
     } else if (remotePayments && remotePayments.length > 0) {
       for (const p of remotePayments) {
+        // synced=1: ya existe en Supabase, initialSync no debe re-subirlo
         await db.runAsync(
           `INSERT OR IGNORE INTO payments
-           (id, userId, userName, membershipType, amount, paymentMethod, renewalDate, paidAt, notes)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, userId, userName, membershipType, amount, paymentMethod, renewalDate, paidAt, notes, synced)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
           [p.id, p.userId, p.userName, p.membershipType, p.amount, p.paymentMethod,
            p.renewalDate, p.paidAt, p.notes ?? null]
         );
@@ -211,31 +214,46 @@ export async function initialSync(): Promise<void> {
   try {
     console.log('[Supabase] Iniciando sincronización completa...');
 
-    // Sube todos los usuarios
+    // Sube usuarios solo si el local es más nuevo que el remoto (evita pisar cambios del web)
     const users = await getAllUsers();
     if (users.length > 0) {
-      const { error: usersError } = await supabase.from('users').upsert(
-        users.map((u) => ({
-          id: u.id,
-          name: u.name,
-          email: u.email ?? null,
-          phone: u.phone ?? null,
-          membershipType: u.membershipType,
-          membershipStatus: u.membershipStatus,
-          paymentDay: u.paymentDay,
-          startDate: u.startDate,
-          renewalDate: u.renewalDate,
-          qrCode: u.qrCode,
-          photoUri: u.photoUri ?? null,
-          visitDays: u.visitDays ?? null,
-          emergencyContactName: u.emergencyContactName ?? null,
-          emergencyContactPhone: u.emergencyContactPhone ?? null,
-          createdAt: u.createdAt,
-          updatedAt: u.updatedAt,
-        }))
-      );
-      if (usersError) console.warn('[Supabase] Error en sync de usuarios:', usersError.message);
-      else console.log(`[Supabase] ${users.length} usuarios sincronizados`);
+      const { data: remoteUsers } = await supabase
+        .from('users').select('id, updatedAt');
+      const remoteMap: Record<string, string> = {};
+      (remoteUsers ?? []).forEach((u: any) => { remoteMap[u.id] = u.updatedAt; });
+
+      const toUpsert = users.filter(u => {
+        const remoteUpdated = remoteMap[u.id];
+        if (!remoteUpdated) return true; // usuario nuevo, subir siempre
+        return u.updatedAt > remoteUpdated; // solo si local es más nuevo
+      });
+
+      if (toUpsert.length > 0) {
+        const { error: usersError } = await supabase.from('users').upsert(
+          toUpsert.map((u) => ({
+            id: u.id,
+            name: u.name,
+            email: u.email ?? null,
+            phone: u.phone ?? null,
+            membershipType: u.membershipType,
+            membershipStatus: u.membershipStatus,
+            paymentDay: u.paymentDay,
+            startDate: u.startDate,
+            renewalDate: u.renewalDate,
+            qrCode: u.qrCode,
+            photoUri: u.photoUri ?? null,
+            visitDays: u.visitDays ?? null,
+            emergencyContactName: u.emergencyContactName ?? null,
+            emergencyContactPhone: u.emergencyContactPhone ?? null,
+            createdAt: u.createdAt,
+            updatedAt: u.updatedAt,
+          }))
+        );
+        if (usersError) console.warn('[Supabase] Error en sync de usuarios:', usersError.message);
+        else console.log(`[Supabase] ${toUpsert.length}/${users.length} usuarios sincronizados`);
+      } else {
+        console.log('[Supabase] Usuarios: sin cambios locales nuevos');
+      }
     }
 
     // Sube los últimos 500 registros de acceso
@@ -257,8 +275,10 @@ export async function initialSync(): Promise<void> {
       else console.log(`[Supabase] ${logs.length} accesos sincronizados`);
     }
 
-    // Sube todos los pagos locales
-    const payments = await getPayments(500);
+    // Sube solo los pagos que nunca se han subido (synced=0).
+    // No se reenvían los ya sincronizados para no resucitar pagos
+    // que se hayan borrado intencionalmente desde el dashboard web.
+    const payments = await getUnsyncedPayments(500);
     if (payments.length > 0) {
       const { error: paymentsError } = await supabase.from('payments').upsert(
         payments.map((p) => ({
@@ -273,8 +293,14 @@ export async function initialSync(): Promise<void> {
           notes: p.notes ?? null,
         }))
       );
-      if (paymentsError) console.warn('[Supabase] Error en sync de pagos:', paymentsError.message);
-      else console.log(`[Supabase] ${payments.length} pagos sincronizados`);
+      if (paymentsError) {
+        console.warn('[Supabase] Error en sync de pagos:', paymentsError.message);
+      } else {
+        for (const p of payments) await markPaymentSynced(p.id);
+        console.log(`[Supabase] ${payments.length} pagos pendientes sincronizados`);
+      }
+    } else {
+      console.log('[Supabase] Pagos: sin pendientes por subir');
     }
 
     console.log('[Supabase] Sincronización completa finalizada');

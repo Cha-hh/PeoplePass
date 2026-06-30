@@ -86,6 +86,9 @@ export async function initDatabase(): Promise<void> {
     'ALTER TABLE users ADD COLUMN visitDays INTEGER;',
     'ALTER TABLE users ADD COLUMN emergencyContactName TEXT;',
     'ALTER TABLE users ADD COLUMN emergencyContactPhone TEXT;',
+    // synced=1 marca que el pago ya existe en Supabase — evita que initialSync
+    // lo vuelva a subir y resucite pagos que se borraron manualmente en el dashboard
+    'ALTER TABLE payments ADD COLUMN synced INTEGER NOT NULL DEFAULT 0;',
   ];
   for (const sql of migrations) {
     try { await database.execAsync(sql); } catch { /* columna ya existe */ }
@@ -263,12 +266,26 @@ export async function getVisitDaysUsed(userId: string): Promise<number> {
 export async function createPayment(payment: Payment): Promise<void> {
   const database = await getDatabase();
   await database.runAsync(
-    `INSERT INTO payments (id, userId, userName, membershipType, amount, paymentMethod, renewalDate, paidAt, notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO payments (id, userId, userName, membershipType, amount, paymentMethod, renewalDate, paidAt, notes, synced)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     [payment.id, payment.userId, payment.userName, payment.membershipType,
      payment.amount, payment.paymentMethod, payment.renewalDate, payment.paidAt, payment.notes ?? null]
   );
-  syncPaymentToSupabase(payment);
+  syncPaymentToSupabase(payment).then((ok) => {
+    if (ok) markPaymentSynced(payment.id);
+  });
+}
+
+export async function markPaymentSynced(id: string): Promise<void> {
+  const database = await getDatabase();
+  await database.runAsync('UPDATE payments SET synced=1 WHERE id=?', [id]);
+}
+
+export async function getUnsyncedPayments(limit = 500): Promise<Payment[]> {
+  const database = await getDatabase();
+  return database.getAllAsync<Payment>(
+    'SELECT * FROM payments WHERE synced=0 ORDER BY paidAt DESC LIMIT ?', [limit]
+  );
 }
 
 export async function getPayments(limit = 200): Promise<Payment[]> {
