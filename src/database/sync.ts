@@ -107,6 +107,19 @@ export async function pullFromSupabase(): Promise<void> {
   try {
     const db = await getDatabase();
 
+    // ── Borrados remotos ──────────────────────────────────────────────────────
+    // Usuarios eliminados desde el dashboard web: hay que borrarlos localmente
+    // para que initialSync no los vuelva a subir como si fueran nuevos.
+    const { data: deletedUsers } = await supabase.from('deleted_users').select('id');
+    if (deletedUsers && deletedUsers.length > 0) {
+      for (const { id: deletedId } of deletedUsers) {
+        await db.runAsync('DELETE FROM payments WHERE userId=?', [deletedId]);
+        await db.runAsync('DELETE FROM access_logs WHERE userId=?', [deletedId]);
+        await db.runAsync('DELETE FROM users WHERE id=?', [deletedId]);
+      }
+      console.log(`[Supabase] ${deletedUsers.length} usuarios eliminados remotamente, sincronizados localmente`);
+    }
+
     // ── Usuarios ──────────────────────────────────────────────────────────────
     const { data: remoteUsers, error: usersError } = await supabase
       .from('users')
@@ -215,14 +228,29 @@ export async function initialSync(): Promise<void> {
     console.log('[Supabase] Iniciando sincronización completa...');
 
     // Sube usuarios solo si el local es más nuevo que el remoto (evita pisar cambios del web)
+    const db = await getDatabase();
     const users = await getAllUsers();
     if (users.length > 0) {
-      const { data: remoteUsers } = await supabase
-        .from('users').select('id, updatedAt');
+      const [{ data: remoteUsers }, { data: deletedUsers }] = await Promise.all([
+        supabase.from('users').select('id, updatedAt'),
+        supabase.from('deleted_users').select('id'),
+      ]);
       const remoteMap: Record<string, string> = {};
       (remoteUsers ?? []).forEach((u: any) => { remoteMap[u.id] = u.updatedAt; });
+      const deletedIds = new Set((deletedUsers ?? []).map((d: any) => d.id));
+
+      // Usuarios borrados desde el web pero que siguen en SQLite local: limpiarlos
+      // aquí también, por si pullFromSupabase no corrió antes.
+      for (const u of users) {
+        if (deletedIds.has(u.id)) {
+          await db.runAsync('DELETE FROM payments WHERE userId=?', [u.id]);
+          await db.runAsync('DELETE FROM access_logs WHERE userId=?', [u.id]);
+          await db.runAsync('DELETE FROM users WHERE id=?', [u.id]);
+        }
+      }
 
       const toUpsert = users.filter(u => {
+        if (deletedIds.has(u.id)) return false; // borrado remotamente, nunca resubir
         const remoteUpdated = remoteMap[u.id];
         if (!remoteUpdated) return true; // usuario nuevo, subir siempre
         return u.updatedAt > remoteUpdated; // solo si local es más nuevo

@@ -70,7 +70,7 @@ export default function ScannerScreen() {
     AsyncStorage.setItem(USB_MODE_KEY, value ? 'true' : 'false');
   };
 
-  // ── Lógica de escaneo (sin cambios) ──────────────────────────────────────
+  // ── Lógica de escaneo ────────────────────────────────────────────────────
   const processQr = useCallback(async (data: string) => {
     if (cooldownRef.current) return;
     cooldownRef.current = true;
@@ -633,4 +633,5 @@ const styles = StyleSheet.create({
   },
   debugLabel: { color: colors.textMuted, fontSize: 11 },
   debugValue: { color: colors.primaryLight, fontSize: 11, flex: 1 },
+
 });
