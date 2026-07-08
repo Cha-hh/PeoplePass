@@ -17,13 +17,13 @@ interface Props {
   result: {
     user?: { name: string; membershipType: MembershipType; renewalDate: string } | null;
     status: 'granted' | 'denied';
-    deniedReason?: AccessLog['deniedReason'] | 'already_today' | 'weekly_limit' | 'visit_expired';
+    deniedReason?: AccessLog['deniedReason'] | 'already_today' | 'monthly_limit' | 'visit_expired';
     membershipType: MembershipType;
     isGeneric?: boolean;
     genericLabel?: string;
     alreadyAccessedAt?: string;
-    weeklyUsed?: number;
-    weeklyLimit?: number;
+    monthlyUsed?: number;
+    monthlyLimit?: number;
     visitDaysUsed?: number;
     visitDaysTotal?: number;
   };
@@ -63,9 +63,9 @@ export default function AccessModal({ result, onClose }: Props) {
       return `Ya registró su acceso hoy${hora ? ` a las ${hora}` : ''}.\nPuede volver mañana.`;
     }
 
-    // Agotó sus días de la semana (2-pass o 3-pass)
-    if (result.deniedReason === 'weekly_limit') {
-      return `Límite semanal alcanzado\nYa usó sus ${result.weeklyLimit} días de esta semana.\nSe renueva el próximo lunes.`;
+    // Agotó sus días del mes (2-pass o 3-pass)
+    if (result.deniedReason === 'monthly_limit') {
+      return `Límite mensual alcanzado\nYa usó sus ${result.monthlyLimit} días de este período.\nSe renueva el ${formatDate(result.user.renewalDate)}.`;
     }
 
     // QR de prueba: días agotados (ya usó sus 3 visitas)
@@ -78,10 +78,10 @@ export default function AccessModal({ result, onClose }: Props) {
       return `Días de visita agotados\nYa usó sus ${result.visitDaysTotal} día${(result.visitDaysTotal ?? 1) !== 1 ? 's' : ''} de acceso.`;
     }
 
-    // Acceso exitoso con límite semanal → muestra días restantes
-    if (result.weeklyLimit !== undefined && result.weeklyUsed !== undefined) {
-      const restantes = result.weeklyLimit - result.weeklyUsed;
-      return `${MEMBERSHIP_LABELS[result.user.membershipType]}\n${restantes} día${restantes !== 1 ? 's' : ''} restante${restantes !== 1 ? 's' : ''} esta semana`;
+    // Acceso exitoso con límite mensual → muestra días restantes
+    if (result.monthlyLimit !== undefined && result.monthlyUsed !== undefined) {
+      const restantes = result.monthlyLimit - result.monthlyUsed;
+      return `${MEMBERSHIP_LABELS[result.user.membershipType]}\n${restantes} día${restantes !== 1 ? 's' : ''} restante${restantes !== 1 ? 's' : ''} este mes`;
     }
 
     // QR de prueba: acceso válido → muestra visitas restantes

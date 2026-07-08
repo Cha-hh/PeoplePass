@@ -2,7 +2,7 @@
 // Funciones reutilizables para generar IDs, calcular fechas, formatear texto
 // y tomar decisiones de acceso. No tienen estado propio.
 
-import { format, addDays, isBefore, parseISO, startOfWeek, differenceInCalendarDays } from 'date-fns';
+import { format, addDays, subDays, isBefore, parseISO, startOfWeek, differenceInCalendarDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { MembershipType, User, AccessLog } from '../types';
 
@@ -86,12 +86,17 @@ export function formatTime(isoString: string): string {
   return format(parseISO(isoString), 'HH:mm', { locale: es });
 }
 
-// Primer día de la semana actual (lunes) en formato 'yyyy-MM-dd HH:mm:ss'
-// Se usa para filtrar accesos semanales de usuarios 2-pass y 3-pass.
-// weekStartsOn: 1 = lunes (0 sería domingo, estándar en EE.UU.)
+// Primer día de la semana actual (lunes) en formato ISO local.
 export function currentWeekStart(): string {
   const monday = startOfWeek(new Date(), { weekStartsOn: 1 });
   return format(monday, "yyyy-MM-dd'T'00:00:00.000");
+}
+
+// Inicio del período de membresía actual: renewalDate − 30 días.
+// Para 2-pass y 3-pass: los días usados se cuentan dentro de este rango.
+export function getPeriodStart(renewalDate: string): string {
+  const start = subDays(parseISO(renewalDate), 30);
+  return format(start, "yyyy-MM-dd'T'00:00:00.000");
 }
 
 // Fecha de hoy en horario LOCAL del dispositivo: "2025-01-15"

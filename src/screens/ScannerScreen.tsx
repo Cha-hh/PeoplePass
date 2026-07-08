@@ -9,9 +9,9 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Speech from 'expo-speech';
 import { colors, spacing, fontSize, radius, fontWeight } from '../theme';
 import { useAppStore } from '../store';
-import { isMembershipExpired, buildAccessLog, todayISO, currentWeekStart } from '../utils';
+import { isMembershipExpired, buildAccessLog, todayISO, getPeriodStart } from '../utils';
 import { AccessLog, MembershipType } from '../types';
-import { getUserAccessToday, getUserAccessDaysThisWeek, getVisitDaysUsed } from '../database';
+import { getUserAccessToday, getUserAccessDaysThisPeriod, getVisitDaysUsed } from '../database';
 import AccessModal from '../components/AccessModal';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -19,11 +19,11 @@ import { es } from 'date-fns/locale';
 type ScanResult = {
   user?: { name: string; membershipType: MembershipType; renewalDate: string } | null;
   status: 'granted' | 'denied';
-  deniedReason?: AccessLog['deniedReason'] | 'already_today' | 'weekly_limit' | 'visit_expired';
+  deniedReason?: AccessLog['deniedReason'] | 'already_today' | 'monthly_limit' | 'visit_expired';
   membershipType: MembershipType;
   alreadyAccessedAt?: string;
-  weeklyUsed?: number;
-  weeklyLimit?: number;
+  monthlyUsed?: number;
+  monthlyLimit?: number;
   visitDaysUsed?: number;
   visitDaysTotal?: number;
 } | null;
@@ -100,14 +100,14 @@ export default function ScannerScreen() {
         speak('denied_today');
 
       } else if (user.membershipType === '3_pass' || user.membershipType === '2_pass') {
-        const weekLimit = user.membershipType === '3_pass' ? 3 : 2;
-        const daysUsed  = await getUserAccessDaysThisWeek(user.id, currentWeekStart());
-        if (daysUsed >= weekLimit) {
-          setScanResult({ user: { name: user.name, membershipType: user.membershipType, renewalDate: user.renewalDate }, status: 'denied', deniedReason: 'weekly_limit', membershipType: user.membershipType, weeklyUsed: daysUsed, weeklyLimit: weekLimit });
-          speak('denied_weekly');
+        const monthLimit = user.membershipType === '3_pass' ? 12 : 8;
+        const daysUsed   = await getUserAccessDaysThisPeriod(user.id, getPeriodStart(user.renewalDate));
+        if (daysUsed >= monthLimit) {
+          setScanResult({ user: { name: user.name, membershipType: user.membershipType, renewalDate: user.renewalDate }, status: 'denied', deniedReason: 'monthly_limit', membershipType: user.membershipType, monthlyUsed: daysUsed, monthlyLimit: monthLimit });
+          speak('denied_monthly');
         } else {
           await addAccessLog(buildAccessLog({ userId: user.id, userName: user.name, membershipType: user.membershipType, status: 'granted' }));
-          setScanResult({ user: { name: user.name, membershipType: user.membershipType, renewalDate: user.renewalDate }, status: 'granted', membershipType: user.membershipType, weeklyUsed: daysUsed + 1, weeklyLimit: weekLimit });
+          setScanResult({ user: { name: user.name, membershipType: user.membershipType, renewalDate: user.renewalDate }, status: 'granted', membershipType: user.membershipType, monthlyUsed: daysUsed + 1, monthlyLimit: monthLimit });
           speak('granted');
         }
 
@@ -192,7 +192,7 @@ export default function ScannerScreen() {
     denied_visit:        'Días de visita agotados',
     denied_trial_days:   'Días de prueba agotados',
     denied_today:        'Ya registrado hoy',
-    denied_weekly:       'Límite semanal alcanzado',
+    denied_monthly:      'Límite mensual alcanzado',
     denied_unknown:      'Código no reconocido',
   };
 

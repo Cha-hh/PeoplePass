@@ -234,16 +234,17 @@ export async function getUserAccessToday(userId: string, today: string): Promise
   return row ?? null;
 }
 
-// Cuenta cuántos DÍAS DISTINTOS de la semana actual (lunes a domingo)
+// Cuenta cuántos DÍAS DISTINTOS dentro del período de membresía actual
 // el usuario tuvo al menos un acceso exitoso.
-// Se usa para los límites de 2-pass (2 días/semana) y 3-pass (3 días/semana).
-export async function getUserAccessDaysThisWeek(userId: string, weekStart: string): Promise<number> {
+// Se usa para los límites de 2-pass (8 días/mes) y 3-pass (12 días/mes).
+// periodStart = renewalDate − 30 días (inicio del ciclo actual de membresía).
+export async function getUserAccessDaysThisPeriod(userId: string, periodStart: string): Promise<number> {
   const database = await getDatabase();
   const rows = await database.getAllAsync<{ day: string }>(
     `SELECT DISTINCT substr(accessTime, 1, 10) as day
      FROM access_logs
      WHERE userId=? AND status='granted' AND accessTime >= ?`,
-    [userId, weekStart]
+    [userId, periodStart]
   );
   return rows.length;
 }
